@@ -697,6 +697,14 @@ function ytSearchFallback(item, query, folder) {
   });
 }
 
+// Letzte sinnvolle Zeilen der spotDL-Ausgabe (ohne Farbcodes) als Hinweis in
+// der Fehlermeldung — sonst sieht man bei „nichts heruntergeladen“ nie warum.
+function spotTailHint(tail) {
+  const lines = String(tail || '').replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^[\s─│╭╮╰╯┌┐└┘━┃|\-=+]+$/.test(l));
+  const last = lines.slice(-2).join(' | ').slice(0, 200);
+  return last ? ' · ' + last : '';
+}
+
 function launchItem(item) {
   item.status = 'downloading';
   item.startedAt = now();
@@ -835,7 +843,7 @@ function launchItem(item) {
             }
           }
           item.status = 'failed';
-          item.error = extractSpotError(tail) || 'spotDL finished without downloading anything';
+          item.error = extractSpotError(tail) || ('spotDL finished without downloading anything' + spotTailHint(tail));
           finish(item);
           return;
         }
