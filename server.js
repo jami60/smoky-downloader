@@ -389,12 +389,18 @@ async function updateBundledTools() {
   return out;
 }
 
-// Same idea for spotDL: prefer the pip-installed `py -m spotdl`, fall back to PATH.
+// Same idea for spotDL: try every common Python launcher (py / python / python3),
+// because `pip install spotdl` goes to whichever Python the user happens to have
+// — looking only at `py` made Spotify fail for people who use `python`.
+// Falls back to a `spotdl` executable on PATH.
 function resolveSpotdl() {
-  try {
-    require('node:child_process').execFileSync(IS_MAC ? 'python3' : 'py', ['-m', 'spotdl', '--version'], { stdio: 'ignore', windowsHide: true, timeout: TOOL_TIMEOUT });
-    return { cmd: IS_MAC ? 'python3' : 'py', args: ['-m', 'spotdl'] };
-  } catch {}
+  const launchers = IS_MAC ? ['python3', 'python'] : ['py', 'python', 'python3'];
+  for (const py of launchers) {
+    try {
+      require('node:child_process').execFileSync(py, ['-m', 'spotdl', '--version'], { stdio: 'ignore', windowsHide: true, timeout: TOOL_TIMEOUT });
+      return { cmd: py, args: ['-m', 'spotdl'] };
+    } catch {}
+  }
   if (hasCommand('spotdl')) return { cmd: 'spotdl', args: [] };
   return null;
 }
@@ -659,8 +665,36 @@ function extractSpotError(tail) {
     if (m) return `Failed to download: ${m[1].trim()}`;
     m = line.match(/^ERROR:\s*(.+)/i);
     if (m) return m[1].trim();
+    if (/\b429\b|rate[- /]?limit|too many requests/i.test(line)) return 'Spotify rate limit (429): wait a few minutes and try again, or add your own Spotify client ID/secret to spotDL (--client-id / --client-secret).';
+    if (/FFmpegError|ffmpeg.*not found|FFmpeg.*not installed/i.test(line)) return 'ffmpeg not found for spotDL — run "Update tools" in Smoky.';
   }
   return null;
+}
+
+// Fallback für Spotify-Tracks, die spotDL auf YouTube Music nicht findet:
+// yt-dlp sucht direkt auf YouTube (ytsearch1) und lädt das erste Audio.
+function ytSearchFallback(item, query, folder) {
+  return new Promise((resolve) => {
+    const since = Date.now() - 2000;
+    const fmt = FORMATS[item.formatKey] && FORMATS[item.formatKey].kind === 'audio' ? FORMATS[item.formatKey] : FORMATS['mp3'];
+    const args = [
+      ...ytdlp.args, '--newline', '--no-warnings', '--no-playlist',
+      '-o', path.join(folder, '%(title)s [%(id)s].%(ext)s'),
+      ...fmt.args(item.quality),
+      ...(FFMPEG_DIR ? ['--ffmpeg-location', FFMPEG_DIR] : []),
+      'ytsearch1:' + query + ' audio',
+    ];
+    let child;
+    try { child = spawn(ytdlp.cmd, args, { windowsHide: true, env: TOOL_ENV }); } catch { return resolve(null); }
+    item.child = child;
+    child.stdout.on('data', (b) => { for (const l of b.toString().split(/\r?\n/)) if (l.trim()) parseProgress(l, item); });
+    child.on('error', () => resolve(null));
+    child.on('close', async (code) => {
+      if (code !== 0 || item.status === 'cancelled') return resolve(null);
+      const files = await newAudioFilesIn(folder, since);
+      resolve(files.length ? files[files.length - 1] : null);
+    });
+  });
 }
 
 function launchItem(item) {
@@ -779,6 +813,26 @@ function launchItem(item) {
             item.title = displayTitle(path.basename(item.file));
             finish(item);
             return;
+          }
+          // Fallback: spotDL findet manche (v. a. kleine) Tracks nicht auf YouTube
+          // Music. Dann direkt mit yt-dlp nach „Künstler - Titel“ suchen.
+          const miss = tail.match(/No results found for song:\s*(.+)/i);
+          if (miss && YTDLP_OK && !picked && !item._spotYtFallback) {
+            item._spotYtFallback = true;
+            item.title = 'Suche auf YouTube…';
+            const query = miss[1].trim().replace(/[\r\n].*$/s, '');
+            const fb = await ytSearchFallback(item, query, folder);
+            if (fb) {
+              item.file = fb;
+              item.status = 'finished';
+              item.percent = 100;
+              item.speed = null;
+              item.eta = null;
+              try { const copy = { ...item }; await organizeIntoFolders(copy); if (copy.file) item.file = copy.file; } catch {}
+              item.title = displayTitle(path.basename(item.file));
+              finish(item);
+              return;
+            }
           }
           item.status = 'failed';
           item.error = extractSpotError(tail) || 'spotDL finished without downloading anything';
@@ -2545,6 +2599,8 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && p === '/api/delete-file') {
       const body = await readBody(req);
       if (!body.path) return sendJson(res, 400, { error: 'missing path' });
+      // Nur Dateien im Download-Ordner (oder dem Ordner von Konvertierungen/Clips) löschen.
+      if (!isInsideFolder(String(body.path), settings.folder)) return sendJson(res, 403, { error: 'path outside download folder' });
       try {
         // idempotent delete: a file that no longer exists is already deleted
         if (!fs.existsSync(body.path)) return sendJson(res, 200, { ok: true });
@@ -2560,6 +2616,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && p === '/api/open-folder') {
       const body = await readBody(req);
       const dir = body.path || settings.folder;
+      if (!isInsideFolder(String(dir), settings.folder)) return sendJson(res, 403, { error: 'path outside download folder' });
       try {
         fs.mkdirSync(dir, { recursive: true });
         const { spawn: openSpawn } = require('node:child_process');
