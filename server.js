@@ -671,30 +671,40 @@ function extractSpotError(tail) {
   return null;
 }
 
-// Fallback für Spotify-Tracks, die spotDL auf YouTube Music nicht findet:
-// yt-dlp sucht direkt auf YouTube (ytsearch1) und lädt das erste Audio.
-function ytSearchFallback(item, query, folder) {
-  return new Promise((resolve) => {
-    const since = Date.now() - 2000;
-    const fmt = FORMATS[item.formatKey] && FORMATS[item.formatKey].kind === 'audio' ? FORMATS[item.formatKey] : FORMATS['mp3'];
+// Fallback für Spotify-Tracks, bei denen spotDL scheitert: entweder findet es
+// auf YouTube Music nichts, oder sein eingebautes (oft veraltetes) yt-dlp kann
+// die gefundene Quelle nicht laden. Dann lädt Smokys eigenes yt-dlp das Ziel
+// (eine URL oder „ytsearch1:Künstler - Titel“). Zweiter Versuch mit dem
+// web_embedded-Client, der keinen PO-Token braucht.
+function ytSearchFallback(item, target, folder) {
+  const since = Date.now() - 2000;
+  const fmt = FORMATS[item.formatKey] && FORMATS[item.formatKey].kind === 'audio' ? FORMATS[item.formatKey] : FORMATS['mp3'];
+  const runOnce = (extra) => new Promise((resolve) => {
     const args = [
       ...ytdlp.args, '--newline', '--no-warnings', '--no-playlist',
       '-o', path.join(folder, '%(title)s [%(id)s].%(ext)s'),
       ...fmt.args(item.quality),
       ...(FFMPEG_DIR ? ['--ffmpeg-location', FFMPEG_DIR] : []),
-      'ytsearch1:' + query + ' audio',
+      ...extra,
+      target,
     ];
     let child;
-    try { child = spawn(ytdlp.cmd, args, { windowsHide: true, env: TOOL_ENV }); } catch { return resolve(null); }
+    try { child = spawn(ytdlp.cmd, args, { windowsHide: true, env: TOOL_ENV }); } catch { return resolve(false); }
     item.child = child;
     child.stdout.on('data', (b) => { for (const l of b.toString().split(/\r?\n/)) if (l.trim()) parseProgress(l, item); });
-    child.on('error', () => resolve(null));
-    child.on('close', async (code) => {
-      if (code !== 0 || item.status === 'cancelled') return resolve(null);
-      const files = await newAudioFilesIn(folder, since);
-      resolve(files.length ? files[files.length - 1] : null);
-    });
+    child.on('error', () => resolve(false));
+    child.on('close', (code) => resolve(code === 0 && item.status !== 'cancelled'));
   });
+  return (async () => {
+    for (const extra of [[], ['--extractor-args', 'youtube:player_client=web_embedded']]) {
+      if (item.status === 'cancelled') return null;
+      if (await runOnce(extra)) {
+        const files = await newAudioFilesIn(folder, since);
+        if (files.length) return files[files.length - 1];
+      }
+    }
+    return null;
+  })();
 }
 
 // Letzte sinnvolle Zeilen der spotDL-Ausgabe (ohne Farbcodes) als Hinweis in
@@ -824,12 +834,14 @@ function launchItem(item) {
           }
           // Fallback: spotDL findet manche (v. a. kleine) Tracks nicht auf YouTube
           // Music. Dann direkt mit yt-dlp nach „Künstler - Titel“ suchen.
-          const miss = tail.match(/No results found for song:\s*(.+)/i);
-          if (miss && YTDLP_OK && !picked && !item._spotYtFallback) {
+          const plain = String(tail || '').replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
+          const miss = plain.match(/No results found for song:\s*(.+)/i);
+          const dlErr = plain.match(/YT-DLP download error\s*-\s*(https?:\/\/\S+)/i);
+          const fbTarget = dlErr ? dlErr[1] : (miss ? 'ytsearch1:' + miss[1].trim().replace(/[\r\n].*$/s, '') + ' audio' : null);
+          if (fbTarget && YTDLP_OK && !picked && !item._spotYtFallback) {
             item._spotYtFallback = true;
-            item.title = 'Suche auf YouTube…';
-            const query = miss[1].trim().replace(/[\r\n].*$/s, '');
-            const fb = await ytSearchFallback(item, query, folder);
+            item.title = 'Lade über YouTube…';
+            const fb = await ytSearchFallback(item, fbTarget, folder);
             if (fb) {
               item.file = fb;
               item.status = 'finished';
