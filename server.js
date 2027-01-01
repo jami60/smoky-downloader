@@ -2557,6 +2557,19 @@ function discordCallbackPage(ok, message) {
 }
 
 const server = http.createServer(async (req, res) => {
+  // Schutz vor Angriffen aus dem Browser auf den lokalen Server:
+  //  - Host muss localhost/127.0.0.1 sein (sonst DNS-Rebinding),
+  //  - Schreibende Requests mit fremdem Origin (Webseite im Browser) werden abgelehnt.
+  // Requests ohne Origin (die App selbst, curl, Tests) bleiben erlaubt.
+  const hostHeader = String(req.headers.host || '');
+  if (!/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(hostHeader)) {
+    res.writeHead(403, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ error: 'forbidden host' }));
+  }
+  if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS' && req.headers.origin && req.headers.origin !== 'http://' + hostHeader) {
+    res.writeHead(403, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ error: 'forbidden origin' }));
+  }
   const u = new URL(req.url, `http://${req.headers.host}`);
   const p = u.pathname;
 

@@ -248,7 +248,7 @@ window.smokyDesktop = (() => {
     const card = historyCard();
     if (!card) return;
     if (!history.length) {
-      card.innerHTML = '<div class="empty-state"><div class="empty-icon"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></div><span>Your local history will appear here after the first download.</span></div>';
+      card.innerHTML = '<div class="empty-state"><div class="empty-icon"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></div><span data-i18n="history.empty">' + ((typeof t === 'function') ? t('history.empty') : 'Your local history will appear here after the first download.') + '</span></div>';
       return;
     }
     card.innerHTML = history.slice(0, 60).map((h) => `
@@ -286,7 +286,7 @@ window.smokyDesktop = (() => {
       clearBtn.addEventListener('click', async () => {
         try { await api('/api/history-clear', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }); } catch {}
         const card = historyCard();
-        if (card) card.innerHTML = '<div class="empty-state"><div class="empty-icon"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></div><span>Your local history will appear here after the first download.</span></div>';
+        if (card) card.innerHTML = '<div class="empty-state"><div class="empty-icon"><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></div><span data-i18n="history.empty">' + ((typeof t === 'function') ? t('history.empty') : 'Your local history will appear here after the first download.') + '</span></div>';
       });
     }
   };

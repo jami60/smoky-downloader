@@ -30,6 +30,14 @@ const check = (name, ok, extra) => { console.log((ok ? '✅' : '❌') + ' ' + na
   r = await post('/api/open-folder', { path: outside });
   check('open-folder außerhalb → 403', r.status === 403, String(r.status));
 
+  // Schreibende Anfrage einer fremden Webseite (Origin) wird abgelehnt, die App selbst darf.
+  r = await fetch(`http://127.0.0.1:${port}/api/settings`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'http://evil.example' }, body: '{}' });
+  check('POST mit fremdem Origin → 403', r.status === 403, String(r.status));
+  r = await fetch(`http://127.0.0.1:${port}/api/settings`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: `http://127.0.0.1:${port}` }, body: '{}' });
+  check('POST mit eigenem Origin erlaubt', r.status !== 403, String(r.status));
+  const badHost = await new Promise((resolve) => { const q = require('node:http').request({ host: '127.0.0.1', port, path: '/api/status', headers: { Host: 'evil.example' } }, (resp) => { resp.resume(); resolve(resp.statusCode); }); q.on('error', () => resolve(0)); q.end(); });
+  check('Fremder Host-Header (DNS-Rebinding) → 403', badHost === 403, String(badHost));
+
   server.close();
   console.log(failed ? `\n${failed} Test(s) fehlgeschlagen` : '\nAlle Pfad-Tests bestanden ✅');
   process.exit(failed ? 1 : 0);
