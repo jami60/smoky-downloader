@@ -692,7 +692,9 @@ function ytSearchFallback(item, target, folder) {
     try { child = spawn(ytdlp.cmd, args, { windowsHide: true, env: TOOL_ENV }); } catch { return resolve(false); }
     item.child = child;
     child.stdout.on('data', (b) => { for (const l of b.toString().split(/\r?\n/)) if (l.trim()) parseProgress(l, item); });
-    child.on('error', () => resolve(false));
+    // Den echten yt-dlp-Fehler merken, damit die Fehlermeldung die Ursache zeigt.
+    child.stderr.on('data', (b) => { for (const l of b.toString().split(/\r?\n/)) { const m = l.match(/ERROR:\s*(.+)/); if (m) item._fbError = m[1].replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').trim().slice(0, 220); } });
+    child.on('error', (e) => { item._fbError = 'yt-dlp konnte nicht gestartet werden: ' + (e && e.message || e); resolve(false); });
     child.on('close', (code) => resolve(code === 0 && item.status !== 'cancelled'));
   });
   return (async () => {
@@ -855,7 +857,7 @@ function launchItem(item) {
             }
           }
           item.status = 'failed';
-          item.error = extractSpotError(tail) || ('spotDL finished without downloading anything' + spotTailHint(tail));
+          item.error = (extractSpotError(tail) || ('spotDL finished without downloading anything' + spotTailHint(tail))) + (item._fbError ? ' · yt-dlp: ' + item._fbError : '');
           finish(item);
           return;
         }
