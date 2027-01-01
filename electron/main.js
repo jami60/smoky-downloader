@@ -4,7 +4,7 @@ const { app, BrowserWindow, dialog, shell, ipcMain, clipboard, globalShortcut } 
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
-const { startServer } = require('../server.js');
+const { startServer, settings: serverSettings } = require('../server.js');
 const updater = require('./updater.js');
 const { DiscordRPC } = require('./discord-rpc.js');
 
@@ -874,6 +874,11 @@ ipcMain.handle('shell:openExternal', async (_event, url) => {
 
 ipcMain.handle('fs:deleteFile', async (_event, filePath) => {
   try {
+    // Nur Dateien im Download-Ordner löschen (wie /api/delete-file im Server).
+    const nodePath = require('node:path');
+    const base = nodePath.resolve(serverSettings.folder);
+    const target = nodePath.resolve(String(filePath || ''));
+    if (!(target === base || target.startsWith(base + nodePath.sep))) return { ok: false, error: 'path outside download folder' };
     const st = fs.statSync(filePath);
     if (!st.isFile()) return { ok: false, error: 'not a file' };
     fs.unlinkSync(filePath);
