@@ -1477,7 +1477,7 @@ function convertFile(id, srcPath, origName, format) {
 
       let args;
       if (format === 'mp4' && hasVideo) {
-        args = ['-y', '-i', srcPath, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', outPath];
+        args = ['-y', '-i', srcPath, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', outPath];
       } else if (format === 'mp4') {
         // Audio → MP4 mit Cover als Video-Track: Das Album-Cover (oder ein
         // generiertes Bild) wird zum Video, Tags bleiben in den Metadaten.
@@ -1485,7 +1485,7 @@ function convertFile(id, srcPath, origName, format) {
         artPath = cover || await makeFallbackImage(id, tags.title);
         args = ['-y', '-i', srcPath];
         if (artPath) {
-          args.push('-loop', '1', '-i', artPath, '-map', '0:a', '-map', '1:v', '-c:a', 'aac', '-b:a', '192k', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-vf', 'scale=1280:1280:force_original_aspect_ratio=decrease,pad=1280:1280:(ow-iw)/2:(oh-ih)/2:color=black', '-shortest');
+          args.push('-loop', '1', '-i', artPath, '-map', '0:a', '-map', '1:v', '-c:a', 'aac', '-b:a', '192k', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-tune', 'stillimage', '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-level', '4.0', '-r', '30', '-vf', 'scale=1280:1280:force_original_aspect_ratio=decrease,pad=1280:1280:(ow-iw)/2:(oh-ih)/2:color=black,format=yuv420p', '-shortest');
         } else {
           args.push('-vn', '-c:a', 'aac', '-b:a', '192k');
         }
