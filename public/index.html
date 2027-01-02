@@ -194,9 +194,10 @@
     .side-foot, .privacy-note { font-size:10px; }
     /* Seitenleiste wächst mit der Fensterhöhe mit, damit unten keine große Lücke bleibt */
     .nav-item { min-height:clamp(37px,4.15vh,58px); }
-    .nav-group { padding-top:clamp(18px,3.1vh,56px); }
+    .nav-group { padding-top:18px; flex:1 1 auto; max-height:96px; display:flex; align-items:flex-end; }
     .brand { padding-bottom:clamp(22px,3.2vh,40px); }
     .nav-item[data-view="Settings"] { margin-bottom:clamp(0px,1vh,14px); }
+    .nav-item[data-view="Credits"] { margin-bottom:18px; }
     @media (min-height:1000px) { .nav-item { font-size:14px; } .nav-item svg { width:18px; height:18px; } .nav-group { font-size:10.5px; } }
     main { flex:1; min-width:0; position:relative; z-index:1; padding:28px 42px 42px; max-width:1480px; margin:0 auto; width:100%; }
     .topbar { display:flex; justify-content:space-between; align-items:center; margin-bottom:37px; }
