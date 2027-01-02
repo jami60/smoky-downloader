@@ -92,7 +92,9 @@
     [data-theme="nebel"] .sidebar { background:rgba(12,17,23,.72); }
     [data-theme="nebel"] .titlebar { background:rgba(10,14,20,.92); }
     [data-theme="nebel"] .brand-mark { background:linear-gradient(135deg,var(--accent),#4c6890); }
-    [data-theme="nebel"] label:has(> #snowToggle) { display:none; }
+    /* Partikel-Effekte (Schnee, Regen, Funken, Blätter) sind in allen Themes aus – Nebel ist der einheitliche Look */
+    #snow, [data-theme] #snow { display:none !important; }
+    label:has(> #snowToggle), .settings-row:has(#snowToggleSettings) { display:none !important; }
     /* Die Theme-Punkte oben machten die Leiste unruhig — Themes wählt man in den Einstellungen. */
     .theme-switch { display:none !important; }
     [data-theme="aurora"] { --accent:#4ddcc0; --accent-2:#b4fff0; --accent-soft:rgba(77,220,192,.14); --mint:#a7f0dc; --scroll-track:#0b1718; --scroll-thumb:#4ddcc0; --scroll-thumb-hover:#a7f0dc; }
