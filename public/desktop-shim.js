@@ -259,9 +259,29 @@ window.smokyDesktop = (() => {
       </div>`).join('');
   };
 
+  const renderSideRecent = (history) => {
+    const box = document.getElementById('sideRecent');
+    const list = document.getElementById('sideRecentList');
+    if (!box || !list) return;
+    const items = (history || []).slice(0, 3);
+    box.hidden = !items.length;
+    list.innerHTML = items.map((h) => `
+      <button class="side-recent-row" data-go="History">
+        ${histAvatar(h)}
+        <div class="side-recent-copy"><span class="side-recent-name">${esc(h.title)}</span><span class="side-recent-meta">${esc(h.format)}</span></div>
+      </button>`).join('');
+  };
+  document.addEventListener('click', (e) => {
+    const r = e.target.closest && e.target.closest('.side-recent-row');
+    if (!r) return;
+    const nav = document.querySelector('.nav-item[data-view="History"]');
+    if (nav) nav.click();
+  });
+
   const renderRecent = (history) => {
     const card = recentCard();
     if (!card) return;
+    renderSideRecent(history);
     const items = history.slice(0, 4);
     if (!items.length) return; // keep the built-in empty state
     card.innerHTML = items.map((h) => `
