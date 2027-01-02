@@ -1740,7 +1740,7 @@
     // --------------------------------------------- live-visualizer -----
     // Echtzeit-FFT: Die Balken tanzen zur Musik (Theme-Farbverlauf).
     // Bei Pause/Stop fällt er auf die statische Wellenform mit Fortschritt zurück.
-    let visAnalyser = null, visCtx = null, visRaf = null;
+    let visAnalyser = null, visCtx = null, visRaf = null, visFreq = null, visPrev = [];
     function ensureVis() {
       if (visAnalyser) return true;
       try {
@@ -1748,8 +1748,10 @@
         visCtx = new AC();
         const src = visCtx.createMediaElementSource(playerAudio);
         visAnalyser = visCtx.createAnalyser();
-        visAnalyser.fftSize = 256;
-        visAnalyser.smoothingTimeConstant = 0.8;
+        visAnalyser.fftSize = 2048;
+        visAnalyser.smoothingTimeConstant = 0.78;
+        visAnalyser.minDecibels = -92;
+        visAnalyser.maxDecibels = -16;
         src.connect(visAnalyser);
         visAnalyser.connect(visCtx.destination);
         return true;
@@ -1758,11 +1760,16 @@
     function visLoop() {
       if (!visAnalyser) return;
       const playing = playerAudio && !playerAudio.paused && !playerAudio.ended;
-      if (!playing) { window.musicEnergy = 0; drawWave(playerAudio.duration ? playerAudio.currentTime / playerAudio.duration : 0); visRaf = requestAnimationFrame(visLoop); return; }
-      const freq = new Uint8Array(visAnalyser.frequencyBinCount);
+      if (!playing) { window.musicEnergy = 0; visPrev = []; if (!playerWave.offsetParent) { visRaf = requestAnimationFrame(visLoop); return; } drawWave(playerAudio.duration ? playerAudio.currentTime / playerAudio.duration : 0); visRaf = requestAnimationFrame(visLoop); return; }
+      // Läuft der Player-Tab nicht sichtbar, nur die Energie für Ambient liefern, nicht zeichnen.
+      const freq = visFreq && visFreq.length === visAnalyser.frequencyBinCount ? visFreq : (visFreq = new Uint8Array(visAnalyser.frequencyBinCount));
       visAnalyser.getByteFrequencyData(freq);
-      let eSum = 0; for (let i = 0; i < freq.length; i++) eSum += freq[i];
-      window.musicEnergy = Math.min(1, eSum / (freq.length * 255) * 2.4);
+      const sr = visCtx.sampleRate, binHz = sr / visAnalyser.fftSize;
+      const fMin = 45, fMax = Math.min(16500, sr / 2 - 1);
+      const lowEnd = Math.min(freq.length, Math.floor(8000 / binHz));
+      let eSum = 0; for (let i = 0; i < lowEnd; i++) eSum += freq[i];
+      window.musicEnergy = Math.min(1, eSum / (lowEnd * 255) * 2.6);
+      if (!playerWave.offsetParent || document.hidden) { visRaf = requestAnimationFrame(visLoop); return; }
       const ctx = playerWave.getContext('2d');
       const W = playerWave.width = playerWave.clientWidth;
       const H = playerWave.height = 92;
@@ -1773,15 +1780,21 @@
       const mint = rootStyle.getPropertyValue('--mint').trim() || '#72e2c0';
       const n = 64, gap = 3;
       const bw = Math.max(1, (W - gap * n) / n);
-      // Logarithmische Verteilung: niedrige Frequenzen bekommen wenige Bins,
-      // die Höhen (rechts) proportional mehr — sonst bleiben sie unsichtbar.
-      const lnLen = Math.log(freq.length);
+      if (visPrev.length !== n) visPrev = new Array(n).fill(0);
+      // Balken logarithmisch von ~45 Hz bis ~16,5 kHz (dort endet die Musik aus MP3/YouTube ohnehin).
+      // Die Höhen sind von Natur aus leiser, deshalb eine leichte Anhebung nach rechts.
+      const ratio = fMax / fMin;
       for (let i = 0; i < n; i++) {
-        const s = Math.floor(Math.exp(lnLen * i / n));
-        const e = Math.max(s + 1, Math.floor(Math.exp(lnLen * (i + 1) / n)));
-        let v = 0;
-        for (let j = s; j < Math.min(e, freq.length); j++) v = Math.max(v, freq[j]);
-        const h = Math.max(4, (v / 255) * H);
+        const f0 = fMin * Math.pow(ratio, i / n), f1 = fMin * Math.pow(ratio, (i + 1) / n);
+        const s0 = Math.max(1, Math.floor(f0 / binHz));
+        const e0 = Math.max(s0 + 1, Math.ceil(f1 / binHz));
+        let peak = 0, sum = 0, cnt = 0;
+        for (let j = s0; j < Math.min(e0, freq.length); j++) { peak = Math.max(peak, freq[j]); sum += freq[j]; cnt++; }
+        const raw = cnt ? (peak * 0.6 + (sum / cnt) * 0.4) / 255 : 0;
+        const target = Math.min(1, raw * (0.9 + 0.6 * (i / n)));
+        // sanftes Abfallen statt Zucken
+        visPrev[i] = target > visPrev[i] ? target : Math.max(target, visPrev[i] - 0.035);
+        const h = Math.max(4, visPrev[i] * H);
         const x = i * (bw + gap);
         const grad = ctx.createLinearGradient(0, H, 0, H - h);
         grad.addColorStop(0, mint);
