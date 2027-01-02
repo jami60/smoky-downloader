@@ -804,7 +804,7 @@
     let bgTrack = Math.floor(Math.random() * bgTracks.length);
     bgAudio.loop = false;
     bgAudio.src = bgTracks[bgTrack];
-    bgAudio.addEventListener('ended', () => { bgTrack = pickNextBgTrack(bgTrack); bgAudio.src = bgTracks[bgTrack]; bgAudio.play().catch(() => {}); });
+    bgAudio.addEventListener('ended', () => { if (playerIsPlaying()) return; bgTrack = pickNextBgTrack(bgTrack); bgAudio.src = bgTracks[bgTrack]; bgAudio.play().catch(() => {}); });
     bgAudio.volume = initialMusicVolume / 100;
     musicVolume.value = initialMusicVolume;
     musicVolumeValue.textContent = `${initialMusicVolume}%`;
@@ -826,8 +826,11 @@
     bgAudio.addEventListener('error', () => { musicUnavailable=true; musicToggle.disabled=true; musicToggle.title='Background music file unavailable'; });
     bgAudio.addEventListener('pause', () => updateMusicButton(false));
     bgAudio.addEventListener('play', () => updateMusicButton(true));
+    // Läuft gerade ein Song/Video im Player? (Variablen sind erst später definiert -> erst zur Laufzeit auflösen)
+    const playerIsPlaying = () => { try { return [playerAudio, playerVideo].some((m) => m && !m.paused && !m.ended); } catch { return false; } };
     const startBackgroundMusic = async () => {
       if (musicUnavailable || !bgAudio.paused) return;
+      if (playerIsPlaying()) { document.removeEventListener('pointerdown', retryBackgroundMusic); return; } // Song läuft -> keine Hintergrundmusik
       try { await bgAudio.play(); updateMusicButton(true); document.removeEventListener('pointerdown', retryBackgroundMusic); }
       catch { /* Chromium may still require the first interaction; retryBackgroundMusic handles that. */ }
     };
@@ -2070,7 +2073,7 @@
       const now = Date.now();
       if (now - lastPosSaveAt > 2000) { lastPosSaveAt = now; saveLastPlayback(); }
     };
-    const onPlay = () => { playerPlayBtn.innerHTML = PAUSE_ICON; playerPlayBtn.title = 'Pause'; if (visCtx && visCtx.state === 'suspended') visCtx.resume().catch(() => {}); sendPlayerState(true); updateMediaSession(); };
+    const onPlay = () => { try { document.removeEventListener('pointerdown', retryBackgroundMusic); if (!bgAudio.paused) bgAudio.pause(); } catch {} playerPlayBtn.innerHTML = PAUSE_ICON; playerPlayBtn.title = 'Pause'; if (visCtx && visCtx.state === 'suspended') visCtx.resume().catch(() => {}); sendPlayerState(true); updateMediaSession(); };
     const onPause = () => { playerPlayBtn.innerHTML = PLAY_ICON; playerPlayBtn.title = 'Play'; sendPlayerState(false); saveLastPlayback(); updateMediaSession(); };
     const onEnded = () => { const m = currentMedia(); if (repeatOn) { m.currentTime = 0; m.play().catch(() => {}); } else nextTrack(); };
     const onSeekInput = () => { const m = currentMedia(); if (m.duration) m.currentTime = (playerSeek.value / 1000) * m.duration; };
